@@ -3,9 +3,6 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '23 23 * * *'
-  push:
-    branches: [main]
-    paths: ['.github/workflows/prices.yml']
 permissions:
   contents: write
 concurrency:
@@ -23,21 +20,6 @@ jobs:
         with:
           ref: prices
           path: output
-      - name: Preserve the existing public prices once for migration
-        run: |
-          mkdir -p output/data
-          for site in tz tgdd dmx; do
-            test ! -f output/data/$site.json || continue
-            curl --fail --max-time 60 -sS "https://raw.githubusercontent.com/dohung712/giaweb/main/data/$site.json" -o "$RUNNER_TEMP/$site.json" || continue
-            python3 - "$site" "$RUNNER_TEMP/$site.json" <<'PY'
-          import sys,json
-          key=sys.argv[1]
-          d=json.load(open(sys.argv[2]))
-          assert d['site']==key and d['province']==1020 and d['items']
-          d['origin']='archive'
-          json.dump(d,open('output/data/'+key+'.json','w'),ensure_ascii=False,separators=(',',':'))
-          PY
-          done
       - name: Collect and validate public product prices
         run: python3 -u collector/update.py output/data
       - name: Publish verified files
