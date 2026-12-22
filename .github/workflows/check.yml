@@ -1,0 +1,16 @@
+name: Check direct price sources
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/check.yml']
+permissions: {}
+jobs:
+  connect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check catalog responses
+        run: |
+          for url in https://www.topzone.vn/iphone https://www.thegioididong.com/dtdd https://www.dienmayxanh.com/dien-thoai https://cellphones.com.vn/mobile.html; do
+            curl --max-time 20 --location --silent --show-error --output /dev/null --write-out "$url HTTP %{http_code} size %{size_download}\n" "$url" || true
+          done
