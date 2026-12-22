@@ -7,7 +7,11 @@ permissions:
   contents: read
 jobs:
   connect:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
@@ -16,7 +20,7 @@ jobs:
       - name: Verify product responses
         working-directory: collector
         run: |
-          python -u - <<'PY'
+          python3 -u - <<'PY'
           from scrape import *
           import doithu
           def probe(s):
