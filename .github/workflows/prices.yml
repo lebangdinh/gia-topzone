@@ -1,0 +1,56 @@
+name: Retail prices
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 23 * * *'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/prices.yml']
+permissions:
+  contents: write
+concurrency:
+  group: retail-sync
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: prices
+          path: output
+      - name: Preserve the existing public prices once for migration
+        run: |
+          mkdir -p output/data
+          for site in tz tgdd dmx; do
+            test ! -f output/data/$site.json || continue
+            curl --fail --max-time 60 -sS "https://raw.githubusercontent.com/dohung712/giaweb/main/data/$site.json" -o "$RUNNER_TEMP/$site.json" || continue
+            python3 - "$site" "$RUNNER_TEMP/$site.json" <<'PY'
+          import sys,json
+          key=sys.argv[1]
+          d=json.load(open(sys.argv[2]))
+          assert d['site']==key and d['province']==1020 and d['items']
+          d['origin']='archive'
+          json.dump(d,open('output/data/'+key+'.json','w'),ensure_ascii=False,separators=(',',':'))
+          PY
+          done
+      - name: Collect and validate public product prices
+        run: python3 -u collector/update.py output/data
+      - name: Publish verified files
+        if: always()
+        working-directory: output
+        run: |
+          test -s data/index.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- data/*.json
+          if [ -d data/hist ]; then git add -A -- data/hist; fi
+          if [ -f data/categories.txt ]; then git add data/categories.txt; fi
+          if ! git diff --cached --quiet; then
+            git commit -m 'Refresh public catalog prices'
+            git push origin HEAD:prices
+          fi
