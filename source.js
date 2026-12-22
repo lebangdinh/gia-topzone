@@ -19,7 +19,7 @@ function convert(product,now){
 }
 async function direct(site,doc){
  const now=dateVN(),map=new Map()
- if(doc?.origin==='direct'&&Date.now()-Date.parse(doc.at)<10800000)return doc
+ if(doc?.origin==='direct'&&!doc.liveCount&&Date.now()-Date.parse(doc.at)<10800000)return doc
  const key='tz351-live-'+site
  try{
  const stored=JSON.parse(sessionStorage.getItem(key)||'null')
@@ -48,5 +48,6 @@ async function get(file){
  if(!res.ok)throw Error(file+' HTTP '+res.status)
  return res.json()
 }
-return {base,get,label,direct}
+function reset(){try{for(let k of Object.keys(hosts))sessionStorage.removeItem('tz351-live-'+k)}catch{}}
+return {base,get,label,direct,reset}
 })()
