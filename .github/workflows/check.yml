@@ -3,14 +3,35 @@ on:
   workflow_dispatch:
   push:
     paths: ['.github/workflows/check.yml']
-permissions: {}
+permissions:
+  contents: read
 jobs:
   connect:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Check catalog responses
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify product responses
+        working-directory: collector
         run: |
-          for url in https://www.topzone.vn/iphone https://www.thegioididong.com/dtdd https://www.dienmayxanh.com/dien-thoai https://cellphones.com.vn/mobile.html; do
-            curl --max-time 20 --location --silent --show-error --output /dev/null --write-out "$url HTTP %{http_code} size %{size_download}\n" "$url" || true
-          done
+          python -u - <<'PY'
+          from scrape import *
+          import doithu
+          def probe(s):
+              try:
+                  if s=='cps':
+                      rows=doithu.doc_trang(doithu.tai(doithu.WEB+'mobile.html',tries=1,timeout=22))
+                  else:
+                      j=http(SITES[s]['api']+'/Cate/GetproductCateV2',dict(pageIndex=0,pageSize=12,provinceId=1020,urlCate=EXTRA[s][0],cateId='',filters=[dict(filterId=1,filterTypeId=6,sortName='FEATURED_PRODUCTS',url='')]),s,tries=1,timeout=22)
+                      rows=[compact(p,s) for p in j['data']['products']]
+                  prices=[x['p'] for x in rows if x and x['p']>0]
+                  print(s,len(prices),prices[:2])
+                  return bool(prices)
+              except Exception as e:
+                  print(s,type(e).__name__,str(e)[:90])
+                  return False
+          with concurrent.futures.ThreadPoolExecutor(4) as pool:
+              sys.exit(0 if all(list(pool.map(probe,[*SITES,'cps']))) else 1)
+          PY
