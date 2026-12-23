@@ -7,7 +7,7 @@ const dateVN=()=>new Date(Date.now()+25200000).toISOString().slice(0,19)
 function label(d){
  if(!d?.at)return 'chưa tải'
  let t=d.at.slice(11,16)+' '+d.at.slice(0,10).split('-').reverse().join('/')
- return t+(d.origin==='direct'?'':d.manual?' · nhập tay':' · bản lưu')+(Date.now()-Date.parse(d.at)>86400000?' · quá 24 giờ':'')+(d.liveCount?' · '+d.liveCount+' mã vừa kiểm tra':'')
+ return t+(d.origin==='direct'?' · trực tiếp':d.manual?' · nhập tay':' · bản lưu')+(Date.now()-Date.parse(d.at)>86400000?' · quá 24 giờ':'')+(d.liveCount?' · '+d.liveCount+' mã kiểm tra lúc '+(d.liveAt||'').slice(11,16):'')
 }
 function convert(product,now){
  const list=product.productPrices?.filter(x=>x.price>0)||[]
@@ -20,7 +20,7 @@ function convert(product,now){
 async function direct(site,doc){
  const now=dateVN(),map=new Map()
  if(doc?.origin==='direct'&&!doc.liveCount&&Date.now()-Date.parse(doc.at)<10800000)return doc
- const key='tz351-live-'+site
+ const key='tz351-20261223-'+site
  try{
  const stored=JSON.parse(sessionStorage.getItem(key)||'null')
  if(stored&&Date.now()-stored.time<3600000&&stored.base===doc?.at){if(stored.rows.length)return merge(doc,site,stored.rows);return doc}
@@ -41,7 +41,7 @@ async function direct(site,doc){
 function merge(doc,site,rows){
  const m=new Map(rows.map(x=>[x.c,x]))
  let items=(doc?.items||[]).map(x=>{let y=m.get(String(x.c));if(!y)return x;m.delete(y.c);return {...x,...y,sd:x.sd||0,g:x.g||y.g}})
- return {...(doc||{site,province:1020,origin:'direct',date:rows[0].checked.slice(0,10),at:rows[0].checked}),liveCount:rows.length,items:items.concat([...m.values()])}
+ return {...(doc||{site,province:1020,origin:'direct',date:rows[0].checked.slice(0,10),at:rows[0].checked}),liveAt:rows[0].checked,liveCount:rows.length,items:items.concat([...m.values()])}
 }
 async function get(file){
  const res=await fetch(base+file+'?t='+Math.floor(Date.now()/300000),{cache:'no-store',signal:AbortSignal.timeout(25000)})
@@ -51,3 +51,4 @@ async function get(file){
 function reset(){try{for(let k of Object.keys(hosts))sessionStorage.removeItem('tz351-live-'+k)}catch{}}
 return {base,get,label,direct,reset}
 })()
+
