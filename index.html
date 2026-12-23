@@ -232,6 +232,7 @@ body:has(#selbar.on) #chatfab{display:none}body:has(#selbar.on) main{padding-bot
 <div id="chat" class="no-print"><div class="ch-h"><b>💬 Hỏi nhanh</b><span data-a="chat" style="cursor:pointer">✕</span></div><div id="chatl"></div><div id="chats" class="chips"></div><div class="ch-i"><input id="chatq" type="text" placeholder="VD: giá s25 ultra · samsung giảm từ 500k · hết hàng" autocomplete="off"><button class="btn sm" data-a="chatsend">Gửi</button></div></div>
 <div class="toast" id="toast"></div>
 
+<script src="source.js?v=2312"></script>
 <script>
 'use strict';
 /* ========== Tiện ích ========== */
@@ -2938,7 +2939,8 @@ async function scanFolder(kind,h,quiet){
 }
 
 /* ========== Tự động & thông minh: bán chạy · thói quen · hẹn bài cả ngày ========== */
-const AUTO=Object.assign({on:false,wHot:60,minScore:0.3,maxAge:0,tom:false,fbBase:'https://graph.facebook.com/v21.0',webUrl:'https://raw.githubusercontent.com/dohung712/giaweb/main/data/'},JSON.parse(localStorage.getItem('tz351_auto')||'{}'));
+const AUTO=Object.assign({on:false,wHot:60,minScore:0.3,maxAge:0,tom:false,fbBase:'https://graph.facebook.com/v21.0',webUrl:PriceSource.base},JSON.parse(localStorage.getItem('tz351_auto')||'{}'));
+AUTO.webUrl=PriceSource.base;
 const autoCfgSave=()=>{try{localStorage.setItem('tz351_auto',JSON.stringify(AUTO))}catch(e){}cfgTouch()};
 let LRN=Object.assign({y:{},n:{},ev:0,rules:[],up:[]},JSON.parse(localStorage.getItem('tz351_lrn')||'{}'));
 let FB=JSON.parse(localStorage.getItem('tz351_fb')||'{}');
@@ -3257,26 +3259,35 @@ function loadWebDoc(j,quiet){
 }
 async function gunzipJson(res){return await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).json()}
 async function webFetch(manual){
-  const base=(AUTO.webUrl||'').replace(/\/?$/,'/');if(!/^(https:\/\/|http:\/\/127\.0\.0\.1)/.test(base)){if(manual)toast('Chưa đặt địa chỉ dữ liệu giá web');return false}
+  const base=PriceSource.base.replace(/\/?$/,'/');if(!/^(https:\/\/|http:\/\/127\.0\.0\.1)/.test(base)){if(manual)toast('Chưa đặt địa chỉ dữ liệu giá web');return false}
   S.wmsg='Đang tải dữ liệu giá web…';S.wload=true;if(manual)toast(S.wmsg);if(S.tab==='web'&&!WEB.tgdd)render(true);
   try{
-    const q='?t='+Date.now(),ri=await fetch(base+'index.json'+q);if(!ri.ok)throw new Error(ri.status===404?'chưa thấy dữ liệu tại địa chỉ này (kho giaweb chưa tạo hoặc chưa quét lần nào)':'HTTP '+ri.status);const idx=await ri.json();
-    const nhe=f=>fetch(base+f+q).then(r=>r.ok?r.json():null).catch(()=>null),[D1,D2,TN,TZ,CP]=await Promise.all([...['tgdd','dmx'].map(async s=>{const r=await fetch(base+s+'.json'+q);if(!r.ok)throw new Error(s+': HTTP '+r.status);return r.json()}),Promise.resolve(null),nhe('tz.json'),nhe('cps.json')]);
+    const idx=await PriceSource.get('index.json').catch(()=>({at:'',dates:[]}));
+    const nhe=f=>PriceSource.get(f).catch(()=>null)
+    const [g1,g2,g3,CP]=await Promise.all(['tgdd','dmx','tz','cps'].map(s=>nhe(s+'.json')))
+    const TN=null
+    if(manual)PriceSource.reset()
+    if(!WEB.tgdd&&g1?.items&&g2?.items){WEB.tgdd=g1;WEB.dmx=g2;WEB.tz=g3;CPS=CP;webIndex();render(true)}
+    const [D1,D2,TZ]=await Promise.all([g1,g2,g3].map(async(d,i)=>{
+      const key=WS[i],old=WEB[key],available=d?.items?.length&&d.site===key&&(!old?.at||d.at>=old.at)?d:old
+      return (await PriceSource.direct(key,available).catch(()=>available))||{site:key,date:'',items:[],at:''}
+    }))
+    if(![D1,D2,TZ].some(d=>d.items.length))throw Error('Chưa nhận được giá. Thử lại sau.')
     WEB.tgdd=D1;WEB.dmx=D2;webStore('tgdd',D1);webStore('dmx',D2);if(TN){WTON=TN;kvPut('web_ton',TN)}if(TZ&&TZ.items){WEB.tz=TZ;webStore('tz',TZ)}if(CP&&CP.m){CPS=CP;kvPut('web_cps',CP)}
-    WTRY=WTRY.at===idx.at?{at:idx.at,n:WTRY.n+1}:{at:idx.at,n:0};AUTO_AT=[D1,D2].some(d=>d.at!==idx.at)&&WTRY.n<2?'':idx.at;kvPut('web_at',AUTO_AT);if(!AUTO_AT)setTimeout(()=>{webChk=0;webCheck()},WLAI);const cur=WEB.tgdd.date,want=(idx.dates||[]).filter(d=>d<cur).slice(-8);
+    AUTO_AT=idx.at||'';kvPut('web_at',AUTO_AT);const cur=D1.date||D2.date||TZ.date,want=(idx.dates||[]).filter(d=>d<cur).slice(-8);
     const H=(await kvGet('web_hist'))||{};
     for(const d of want){if(H[d])continue;H[d]={};
       for(const s of ['tgdd','dmx']){try{const r=await fetch(base+'hist/'+d+'-'+s+'.json.gz');if(!r.ok)continue;const j=await gunzipJson(r);H[d][s]=Object.fromEntries(j.items.map(w=>[w.i,[w.p,w.l,w.sd]]))}catch(e){}}}
     for(const d of Object.keys(H))if(!want.includes(d))delete H[d];
-    WEBH=H;await kvPut('web_hist',H);webIndex();S.wmsg='Đã cập nhật giá web ngày '+dmy(cur);return true;
+    WEBH=H;await kvPut('web_hist',H);webIndex();S.wmsg='Đã kiểm tra nguồn · '+[D1,D2,TZ].reduce((sum,d)=>sum+(d.liveCount||0),0)+' mã trực tiếp trên trình duyệt';return true;
   }catch(e){S.wmsg='Không tải được dữ liệu giá web: '+e.message;return false}
   finally{S.wload=false;render(true);if(manual)toast(S.wmsg)}
 }
 let AUTO_AT='',webChk=0,tzHoi=0,WTRY={},WLAI=36e4; /* giờ quét mới mà file giá còn cũ (GitHub nhớ tạm 5 phút): 6 phút sau tải lại, tối đa 2 lần */
 /* Có bản quét mới hơn trên mạng thì tự tải */
 async function webCheck(){
-  if(!/^(https:\/\/|http:\/\/127\.0\.0\.1)/.test(AUTO.webUrl||'')||Date.now()-webChk<6e5)return;webChk=Date.now();
-  try{const r=await fetch(AUTO.webUrl.replace(/\/?$/,'/')+'index.json?t='+Date.now());if(r.ok&&((await r.json()).at!==AUTO_AT||(!WEB.tz&&!tzHoi++)))await webFetch(false)}catch(e){}
+  if(!/^(https:\/\/|http:\/\/127\.0\.0\.1)/.test(PriceSource.base)||Date.now()-webChk<6e5)return;webChk=Date.now();
+  await webFetch(false)
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)webCheck()});
 async function webInit(){
@@ -3458,7 +3469,7 @@ function vWeb(){return vGrid()}
 function vErp(){return vGrid()}
 function vGrid(){
   const erp=S.tab==='erp',W=S.web,all=uniRows();
-  let h=`<div class="hd"><div><h1>${erp?'🏷 Giá ERP':'🌐 Giá web'}</h1><p>${erp?(S.day?'Giá siêu thị '+erpDates():'Chưa có giá'):`TGDĐ, ĐMX${WEB.tz?', TopZone':''} <b>${dmy((WEB.tgdd||WEB.dmx||{}).date)}</b>${CPS?` · CellphoneS <b>${dmy(CPS.date)}</b>`:''}${S.day?` · giá ERP ${erpDates()}`:''}`}${tonSrc()?` · tồn ${tonSrc()==='web'?'từ web':'từ Dropbox'} <b>${dmy(tonDay())}</b>${tonSrc()==='web'?(WTON.tz?' (cả quầy TopZone)':' (chưa tính quầy TopZone)'):''}${(ST.ready||TONE)&&WTON?` <a href="#" data-ax="wts">đổi nguồn</a>`:''}`:''}</p></div>
+  let h=`<div class="hd"><div><h1>${erp?'🏷 Giá ERP':'🌐 Giá web'}</h1><p>${erp?(S.day?'Giá siêu thị '+erpDates():'Chưa có giá'):`${WS.map(k=>WSITE[k]+' '+esc(PriceSource.label(WEB[k]))).join(' · ')} · CellphoneS ${esc(PriceSource.label(CPS))}${S.day?` · giá ERP ${erpDates()}`:''}`}${tonSrc()?` · tồn ${tonSrc()==='web'?'từ web':'từ Dropbox'} <b>${dmy(tonDay())}</b>${tonSrc()==='web'?(WTON.tz?' (cả quầy TopZone)':' (chưa tính quầy TopZone)'):''}${(ST.ready||TONE)&&WTON?` <a href="#" data-ax="wts">đổi nguồn</a>`:''}`:''}</p></div>
   <div class="row no-print"><button class="btn ghost sm" data-ax="webget">🔄 Cập nhật</button><div class="seg"><button class="${W.view==='card'?'on':''}" data-ax="wview" data-k="card">▦ Thẻ</button><button class="${W.view==='tab'?'on':''}" data-ax="wview" data-k="tab">☰ Bảng</button></div></div></div>`;
   if(!all.length)return h+(erp?empty('Chưa có giá ERP trên máy này',ONWEB?'Nhập mã do quản lý cấp ở thanh phía trên, giá sẽ tự về.':'Nạp file giá ở cột trái.'):(S.wload?empty('Đang tải giá web…','Lần đầu mất vài giây, các lần sau mở là có ngay.'):empty('Chưa có dữ liệu giá web',esc(S.wmsg||'Bấm "Cập nhật" để tải.'))))+webData();
   const base=uFilter(all),need=k=>k!=='erp'&&k!=='high'||base.some(u=>u.diff!=null),cnt={};for(const q of QK)cnt[q[0]]=0;for(const u of base)for(const q of QK)if(q[2](u))cnt[q[0]]++;
@@ -3496,7 +3507,7 @@ function webBox(code,WB,pp){
 function webData(){
   if(!isMgr()||S.tab==='erp')return'';
   const info=WS.map(s=>WEB[s]?`${WSITE[s]}: <b>${dmy(WEB[s].date)}</b> · ${fmt(WEB[s].items.length)} SP`:`${WSITE[s]}: chưa có`).join(' | ');
-  return`<details class="card no-print" style="margin-top:16px"><summary class="muc">⚙ Nguồn dữ liệu</summary><p>${info} | tồn web: ${WTON?dmy(WTON.date)+' · '+fmt(Object.keys(WTON.items).length)+' mã còn ở Đà Nẵng':'chưa có'} | CellphoneS: ${CPS?dmy(CPS.date)+' · khớp '+fmt(Object.keys(CPS.m).length)+' mã':'chưa có'} | lịch sử ${Object.keys(WEBH).length} ngày</p>${S.wmsg?`<p class="muc">${esc(S.wmsg)}</p>`:''}<label class="btn ghost sm">📥 Nạp file dữ liệu (.json)<input type="file" accept=".json" multiple data-wf="file" hidden></label><div style="margin-top:8px"><input type="text" data-wf="url" value="${esc(AUTO.webUrl||'')}" style="max-width:640px"></div><p class="muc">Thư mục data của kho giaweb. Máy ở siêu thị tự quét lúc 7h30 rồi đưa lên đây.</p></details>`;
+  return`<details class="card no-print" style="margin-top:16px"><summary class="muc">⚙ Nguồn dữ liệu</summary><p>${info} | tồn web: ${WTON?dmy(WTON.date)+' · '+fmt(Object.keys(WTON.items).length)+' mã còn ở Đà Nẵng':'chưa có'} | CellphoneS: ${CPS?dmy(CPS.date)+' · khớp '+fmt(Object.keys(CPS.m).length)+' mã':'chưa có'} | lịch sử ${Object.keys(WEBH).length} ngày</p>${S.wmsg?`<p class="muc">${esc(S.wmsg)}</p>`:''}<label class="btn ghost sm">📥 Nạp file dữ liệu (.json)<input type="file" accept=".json" multiple data-wf="file" hidden></label><p class="muc">Kho giá 351 · Dữ liệu tập trung của siêu thị. Bản lưu giữ nguyên thời điểm nguồn. Trình duyệt chỉ cập nhật những mã kiểm tra được trên trang danh mục. CellphoneS ghép theo model và có thể khác vùng.</p></details>`;
 }
 
 /* ========== Ảnh gốc cho hàng Apple, ảnh 2 là khuyến mãi ==========
@@ -3767,7 +3778,7 @@ document.addEventListener('click',ev=>{
 document.addEventListener('change',ev=>{
   const e=ev.target,d=e.dataset||{},k=d.wf;if(d.wck){e.checked?S.wsel.add(d.wck):S.wsel.delete(d.wck);selBar();return}if(!k)return;
   if(k==='file'){(async()=>{for(const f of e.files){try{const j=JSON.parse(await f.text());if(j&&j.stores&&j.items){WTON=j;await kvPut('web_ton',j);render(true);toast('Đã nạp tồn web '+dmy(j.date))}else if(j&&j.m&&j.n){CPS=j;await kvPut('web_cps',j);webIndex();render(true);toast('Đã nạp giá CellphoneS '+dmy(j.date))}else loadWebDoc(j)}catch(x){toast(f.name+': '+x.message)}}})();return}
-  if(k==='url'){AUTO.webUrl=e.value.trim();autoCfgSave();return}
+  if(k==='url')return
   S.web[k]=e.value;webSaveF();S.wn=40;if(T.web)T.web.sort=null;render(true);
 });
 
@@ -3828,14 +3839,14 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now(
 
 /* ========== Reel từ page chính thức ==========
    Tool chia sẻ đường dẫn reel của page chính thức lên trang của siêu thị, lời viết riêng. Không tải video về, không đăng lại video.
-   Danh sách chung: data/reel.json trên kho giaweb. Thêm tay: dán link ở mục 🎬 Reel. */
+   Danh sách chung: data/reel.json trên kho riêng. Thêm tay: dán link ở mục 🎬 Reel. */
 const rlDoc=()=>{let o={};try{o=JSON.parse(localStorage.getItem('tz351_reel')||'{}')}catch(e){}return Object.assign({n:1,them:[],bo:{},da:{}},o)};
 let RL=rlDoc(),RLF=null;
 const rlSave=()=>{const lim=isoL(Date.now()-45*864e5);for(const k in RL.da)if(RL.da[k]<lim)delete RL.da[k];try{localStorage.setItem('tz351_reel',JSON.stringify(RL))}catch(e){}};
 const RLT={apple:['topzone.vn','TopZone'],dd:['thegioididongcom','Thế Giới Di Động'],dm:['dienmayxanhcom','Điện Máy Xanh']},RLG={apple:['12:00','21:00'],dd:['18:00','10:30'],dm:['15:00','18:30']};
 const RLC={apple:'Bạn muốn cầm thử, so màu hay hỏi trả góp thì ghé quầy TopZone 351 Nguyễn Hữu Thọ.',dd:'Ghé 351 Nguyễn Hữu Thọ để dùng thử và được tư vấn món hợp nhu cầu của bạn.',dm:'Bạn cần tư vấn món nào cho nhà mình, nhắn tin cho shop hoặc ghé 351 Nguyễn Hữu Thọ.'};
 async function reelLoad(){
-  RLF=await kvGet('reel')||RLF;const base=(AUTO.webUrl||'').replace(/\/?$/,'/');if(!/^(https:\/\/|http:\/\/127\.0\.0\.1)/.test(base))return;
+  RLF=await kvGet('reel')||RLF;const base=new URL('./data/',location.href).href;
   try{const r=await fetch(base+'reel.json?t='+Date.now());if(r.ok){const j=await r.json();if(Array.isArray(j.items)){RLF=j;await kvPut('reel',j)}}}catch(e){}
 }
 const rlUrl=id=>'https://www.facebook.com/reel/'+id+'/';
