@@ -41,8 +41,9 @@ function detail(k){let r=filtered[k];show('Chi tiết giá','<h2>'+esc(r.n)+'</h
 let msg;function calc(){let x=r.a[+$('channel').value],n=+$('qty').value,e=+$('extra').value,total=x.p*n-e,ok=Number.isInteger(n)&&n>0&&n<=999&&Number.isInteger(e)&&e>=0&&total>=0;$('copy').disabled=!ok;$('result').textContent=ok?'Thành tiền · '+fmt(total)+'₫':'Kiểm tra số lượng và mức giảm thêm.';msg=[r.n+' × '+n,x.l?'Giá niêm yết: '+money(x.l):'','Giá bán '+names[$('channel').value]+': '+money(x.p),e?'Ưu đãi thêm: '+money(e):'','Tổng: '+fmt(total)+'₫','Giá tham khảo, xác nhận lại khi đặt hàng.'].filter(Boolean).join('\n')}
 $('modal').oninput=calc;calc();attachDetail(r);$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(msg);$('copy').textContent='Đã sao chép ✓'}catch{prompt('Sao chép báo giá',msg)}}}
 function importForm(){imports()}
-async function load(remote){
+async function load(remote,manual=false){
  $('sync').disabled=true
+ $('checkReport')?.remove()
  try{
  let incoming=await Promise.all([...keys,'cps'].map(k=>PriceSource.get(k+'.json').catch(()=>null)))
  for(let i=0;i<3;i++){let d=incoming[i];if(d?.items?.length&&d.site===keys[i]&&d.province===1020&&(!db[i]||db[i].manual||d.at>=db[i].at))db[i]=d}
@@ -52,8 +53,18 @@ async function load(remote){
  direct.forEach((d,i)=>{if(d)db[i]=d})
  rebuild()
  try{await persist('web',db);await snapshot()}catch{toast('Không lưu được lịch sử')}
- if(remote)toast('Đã kiểm tra · '+direct.reduce((s,d)=>s+(d?.liveCount||0),0)+' mã trực tiếp trên trình duyệt. Xem giờ từng nguồn.')
+ const notes=keys.map((k,i)=>[names[i],PriceSource.checks?.[k]?.reason||'Chưa xác nhận'])
+ const n=keys.reduce((sum,k)=>sum+(PriceSource.checks?.[k]?.n||0),0)
+ notes.push(['CellphoneS',incoming[3]?.m?'Đọc từ kho giá · '+Object.keys(incoming[3].m).length+' mã khớp':'Không tải được kho giá'])
+ const box=document.createElement('details');box.id='checkReport';box.className='notice';box.style.marginTop='0'
+ const title=document.createElement('summary')
+ title.textContent=n?'Trình duyệt kiểm tra được '+n+' mã MWG · Xem chi tiết':'Chưa lấy được giá MWG mới · Xem chi tiết'
+ box.append(title)
+ for(const [label,value] of notes){let row=document.createElement('div');row.className='row';let name=document.createElement('b');name.textContent=label;let status=document.createElement('span');status.textContent=value;row.append(name,status);box.append(row)}
+ const help=document.createElement('small');help.textContent='Giờ ở đầu trang là thời điểm thu thập giá. Trước khi báo khách, chọn sản phẩm rồi bấm tên nhà bán lẻ để xác nhận giá.';box.append(help)
+ box.open=!!manual
+ $('stats').before(box)
  }finally{$('sync').disabled=false}
 }
-$('sync').onclick=()=>{PriceSource.reset();load(true)};boot()
+$('sync').onclick=()=>{PriceSource.reset();load(true,true)};boot()
 
